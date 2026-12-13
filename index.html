@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Feedback Sorter</title>
+<style>
+  :root {
+    --bg: #0f1117; --card: #181b24; --line: #2a2f3d; --text: #e6e8ee; --muted: #9aa3b5;
+    --accent: #7c8cff; --green: #3ecf8e; --amber: #f5b14c; --red: #ff6b6b; --blue: #5cc8ff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); min-height: 100vh;
+         display: flex; justify-content: center; padding: 40px 16px; }
+  .wrap { width: 100%; max-width: 560px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  p.sub { color: var(--muted); margin: 0 0 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px; margin-bottom: 18px; }
+  label { display: block; font-size: 14px; color: var(--muted); margin: 14px 0 6px; }
+  label:first-child { margin-top: 0; }
+  input, textarea { width: 100%; padding: 11px 12px; border-radius: 9px; border: 1px solid var(--line);
+                    background: #11141b; color: var(--text); font: inherit; font-size: 15px; }
+  textarea { min-height: 120px; resize: vertical; }
+  input:focus, textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  .actions { display: flex; gap: 10px; margin-top: 18px; }
+  button { flex: 1; padding: 12px; border: 0; border-radius: 9px; background: var(--accent);
+           color: #0b0d13; font-weight: 700; font-size: 15px; cursor: pointer; display: flex; gap: 10px;
+           align-items: center; justify-content: center; }
+  button:disabled { opacity: .6; cursor: wait; }
+  button.secondary { flex: 0 0 120px; background: transparent; color: var(--text); border: 1px solid var(--line); font-weight: 600; }
+  button.secondary:hover:not(:disabled) { border-color: var(--muted); }
+  .spinner { width: 16px; height: 16px; border: 2px solid #0b0d13; border-right-color: transparent;
+             border-radius: 50%; animation: spin .8s linear infinite; display: none; }
+  button:disabled .spinner { display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .hidden { display: none; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .badge { padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; border: 1px solid; }
+  .b-label { color: var(--muted); font-weight: 400; margin-right: 4px; }
+  .positive, .low   { color: var(--green); border-color: var(--green); background: rgba(62,207,142,.1); }
+  .neutral, .medium { color: var(--amber); border-color: var(--amber); background: rgba(245,177,76,.1); }
+  .negative, .high  { color: var(--red);   border-color: var(--red);   background: rgba(255,107,107,.1); }
+  .cat { color: var(--blue); border-color: var(--blue); background: rgba(92,200,255,.1); }
+  .summary { font-size: 16px; line-height: 1.5; }
+  .urgent-note { margin-top: 12px; color: var(--red); font-size: 14px; }
+  .error { border-color: var(--red); color: #ffc9c9; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Smart Feedback Sorter</h1>
+  <p class="sub">Tell us what you think. Our AI sorts it instantly.</p>
+
+  <form id="form" class="card" novalidate>
+    <label for="name">Name</label>
+    <input id="name" required placeholder="Ali Khan">
+    <label for="email">Email</label>
+    <input id="email" type="email" required placeholder="ali@example.com">
+    <label for="message">Feedback</label>
+    <textarea id="message" required placeholder="Write your feedback here..."></textarea>
+    <div class="actions">
+      <button id="submit" type="submit"><span class="spinner"></span><span id="btnText">Submit feedback</span></button>
+      <button id="clear" type="button" class="secondary">Clear</button>
+    </div>
+  </form>
+
+  <div id="result" class="card hidden"></div>
+  <div id="error" class="card error hidden"></div>
+</div>
+
+<script>
+// ===== ONE SETTING: switch between Test and Production URL here =====
+// const WEBHOOK_URL = "http://localhost:5678/webhook-test/feedback";   // Test URL (click "Execute workflow" first)
+// const WEBHOOK_URL = "https://<your-ngrok-domain>/webhook/feedback"; // If n8n is exposed through an ngrok tunnel
+const WEBHOOK_URL = "http://localhost:5678/webhook/feedback";          // Production URL (workflow Published)
+const TIMEOUT_MS = 60000;
+// ====================================================================
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+
+function setLoading(on) {
+  $("submit").disabled = on;
+  $("clear").disabled = on;
+  $("btnText").textContent = on ? "Sorting your feedback..." : "Submit feedback";
+}
+function showError(msg) {
+  $("result").classList.add("hidden");
+  $("error").innerHTML = "<strong>Something went wrong.</strong><br>" + esc(msg);
+  $("error").classList.remove("hidden");
+}
+function showResult(r) {
+  $("error").classList.add("hidden");
+  const badge = (label, value, cls) =>
+    `<span class="badge ${cls}"><span class="b-label">${label}:</span>${esc(value)}</span>`;
+  $("result").innerHTML = `
+    <div class="badges">
+      ${badge("Sentiment", r.sentiment, esc(r.sentiment))}
+      ${badge("Category", r.category, "cat")}
+      ${badge("Urgency", r.urgency, esc(r.urgency))}
+    </div>
+    <div class="summary">${esc(r.summary)}</div>
+    ${r.urgency === "high" ? '<div class="urgent-note">⚠ Marked urgent. Our support team has been alerted.</div>' : ""}`;
+  $("result").classList.remove("hidden");
+}
+
+$("clear").addEventListener("click", () => {
+  $("form").reset();
+  $("result").classList.add("hidden");
+  $("error").classList.add("hidden");
+  $("name").focus();
+});
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("name").value.trim(), email = $("email").value.trim(), message = $("message").value.trim();
+  if (!name || !email || !message) return showError("Please fill in your name, email and feedback.");
+
+  setLoading(true);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(WEBHOOK_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, email, message }),
+      signal: controller.signal
+    });
+    let data = null;
+    try { data = await res.json(); } catch { /* not JSON */ }
+
+    if (res.status === 404) throw new Error("The workflow isn't listening. Click 'Execute workflow' (Test URL) or Publish it (Production URL).");
+    if (!res.ok) throw new Error(data?.error || `The server replied with status ${res.status}. Please try again.`);
+    if (!data || !data.sentiment) throw new Error("We got an unexpected reply. Please try again.");
+    showResult(data);
+  } catch (err) {
+    if (err.name === "AbortError") showError("This is taking too long. Please try again in a moment.");
+    else if (err instanceof TypeError) showError("Can't reach the feedback service. Is n8n running? (It may also be a CORS setting.)");
+    else showError(err.message);
+  } finally {
+    clearTimeout(timer);
+    setLoading(false);
+  }
+});
+</script>
+</body>
+</html>

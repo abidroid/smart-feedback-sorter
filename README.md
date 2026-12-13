@@ -2,7 +2,6 @@
 
 A feedback form that sends each message to an n8n workflow. An LLM (Groq, `openai/gpt-oss-120b`) labels it with sentiment, category, urgency and a one-line summary. The result is logged to Google Sheets and shown in the UI, and high-urgency feedback triggers an email alert.
 
-- **Video demo:** https://drive.google.com/file/d/1v-aT6bdf9bHggnNenn2aidciu5qPE5tN/view?usp=sharing
 - **Google Sheet (Feedback Log + Test Results tab):** https://docs.google.com/spreadsheets/d/1ORRETM03eItFoG2dzEfb1mxuAhNpOYgHekIMe1Uf8CU/edit?usp=sharing
 
 ## Setup: local n8n
